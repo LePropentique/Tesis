@@ -1,5 +1,5 @@
 """
-Diagonalización de los bloques cruzados en DOS PASOS (más un paso de orden), para la
+Diagonalización de los bloques cruzados en DOS PASOS, para la
 tripartición A | B | C con regiones IGUALES (NA = NB = NC = n) en el anillo.
 
 Por la simetría de traslación, los bloques cruzados de W (bloque a-b de la covarianza, en la
@@ -16,16 +16,14 @@ Pasos (todo en precisión arbitraria, con mpmath):
          U[:, p:] -> U[:, p:] P,      V[:, p:] -> V[:, p:] Q.
      Las posiciones 0..p-1 no se tocan, así que AB sigue diagonal; en la zona libre BA queda
      diagonal. Funciona porque las dos familias ocupan subespacios casi ortogonales.
-  3. Orden de los modos que no se acoplan con ninguna familia (lambda ~ 1): en las posiciones
-     cuyo acople cruzado es despreciable (ver tol_cola), el bloque local [U^T W_AA V] es una
-     ortogonal con todos sus valores singulares ~1 y su base es arbitraria; una SVD de ese
-     bloque (Williamson) la ordena. No cambia los bloques cruzados más que en tol_cola.
+Los modos que no se acoplan con ninguna familia (lambda ~ 1) quedan en la base que les dé la SVD
+del paso 2; no se reordenan con Williamson.
 
 p (número de posiciones reservadas a AB) se elige, si no se da, probando todos los valores en
 doble precisión y tomando el de menor j (peso fuera de la diagonal de los 6 bloques cruzados).
 
 Orden de las posiciones en el resultado: el de la construcción (primero las p de AB, luego las
-de BA de mayor a menor acople, al final los modos sin acoples).
+de BA de mayor a menor acople).
 
 Archivos (en Resultados_diag_dos_pasos/dps<n>, con <prefijo> como en diag_local):
     <prefijo>_dp_Mtilde.txt     M_tilde = O M O^T, orden (a'_A | b'_A | a'_B | b'_B | a'_C | b'_C)
@@ -139,13 +137,11 @@ def elegir_p(Wb):
 # ---------------------------------------------------------------------------
 # Función principal
 # ---------------------------------------------------------------------------
-def diag_dos_pasos(M, n, p=None, tol_cola=1e-10, log=print):
+def diag_dos_pasos(M, n, p=None, log=print):
     """
     M: covarianza (mp.matrix, 2N x 2N, orden (a_1..a_N | b_1..b_N)), con N = 3n.
     n: sitios por región (A = sitios 1..n, B = n+1..2n, C = 2n+1..3n).
     p: posiciones reservadas a la familia AB (None: se elige, ver elegir_p).
-    tol_cola: una posición se considera sin acoples cruzados (paso 3) si su peso diagonal
-        cruzado, sum_Y W''_XY[q, q]^2 con X = A, es menor que tol_cola (el peso de una fila es 1).
     Devuelve (M_tilde, O, info), en el formato de diag_local / diag_off.
     """
     t0 = time.time()
@@ -171,24 +167,11 @@ def diag_dos_pasos(M, n, p=None, tol_cola=1e-10, log=print):
         _rotar_columnas(U, p, P)
         _rotar_columnas(V, p, Q)
     Tb = _transformar(Wb, U, V)
-    j2, _ = medir(Tb)
-    log(f"pasos 1 y 2: j = {mp.nstr(j2, 3)}")
-
-    # Paso 3: Williamson en las posiciones sin acoples cruzados (las del final)
-    peso = [mp.fsum(Tb[b][q][q] ** 2 for b in ("AB", "AC")) for q in range(n)]
-    q0 = n
-    while q0 > 0 and peso[q0 - 1] < tol_cola:
-        q0 -= 1
-    if q0 < n - 1:
-        P3, _, Q3 = _svd([fila[q0:] for fila in Tb["AA"][q0:]])
-        _rotar_columnas(U, q0, P3)
-        _rotar_columnas(V, q0, Q3)
-        Tb = _transformar(Wb, U, V)
     j, por = medir(Tb)
-    log(f"paso 3 (posiciones {q0}..{n - 1}): j = {mp.nstr(j, 3)}   ({time.time() - t0:.0f} s)")
+    log(f"pasos 1 y 2: j = {mp.nstr(j, 3)}   ({time.time() - t0:.0f} s)")
 
-    info = dict(metodo="SVD en dos pasos, misma rotación en las tres regiones", p=p, q0=q0,
-                j_dos_pasos=float(j2), j_final=float(j), por_bloque={b: float(x) for b, x in por.items()},
+    info = dict(metodo="SVD en dos pasos, misma rotación en las tres regiones", p=p,
+                j_final=float(j), por_bloque={b: float(x) for b, x in por.items()},
                 sigma_AB=[float(x) for x in sAB], sigma_BA=[float(x) for x in sBA],
                 segundos=time.time() - t0)
 
@@ -251,8 +234,6 @@ def guardar_resultado(prefijo, M_tilde, O, info, dps):
     with open(os.path.join(_carpeta(dps), f"{prefijo}_dp_info.txt"), "w", encoding="utf-8") as f:
         f.write(f"metodo: {info['metodo']}\n")
         f.write(f"p: {info['p']}\n")
-        f.write(f"cola_desde: {info['q0']}\n")
-        f.write(f"j_dos_pasos: {info['j_dos_pasos']:.6e}\n")
         f.write(f"j_final: {info['j_final']:.6e}\n")
         for b in BLOQUES:
             f.write(f"j_{b}: {info['por_bloque'][b]:.6e}\n")

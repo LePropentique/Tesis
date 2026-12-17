@@ -12,9 +12,14 @@ Pestaña "Tripartito" (gamma, h, N, NA, NB, NC, dps):
     Graficar anillo          gráfica cilíndrica de A | B | C   (graf_modos)
     Graficar matriz          W_tilde reducida, escala log y lineal   (graf_matrix)
     Graficar grafos          grafos de acoplamientos, modos y Majoranas   (graf_matrix)
+    Graficar covarianza (sitios)  W = <-i a_j b_l> en la base de los sitios, sin diagonalizar,
+                             primeros k sitios de cada región, escala log   (graf_matrix)
     Biparticiones asociadas  A|BC, B|CA y AB|C: gráfica cilíndrica y W_tilde reducida de cada una
-    Diagonalización off-diag los tres bloques cruzados lo más diagonales posible, a la vez
-                             (diag_off); W_tilde reducida en esa base, escala log
+    Diagonalización off-diag alg 1  los tres bloques cruzados lo más diagonales posible, a la
+                             vez (diag_off); W_tilde reducida en esa base, escala log
+    Diagonalización dos pasos  solo con NA = NB = NC: misma rotación en las tres regiones, SVD
+                             de la familia AB y luego de la BA en la zona libre (diag_dos_pasos);
+                             W reducida en esa base, escala log   (graf_matrix)
 Pestaña "Bipartito" (gamma, h, N, NS, dps), con S = sitios 1..NS y T = el resto:
     Graficar modos           gráfica cilíndrica de S | T
     Graficar matriz          W_tilde reducida, escala log y lineal
@@ -58,6 +63,7 @@ MODULOS = {
     "graf": "graf_modos",
     "mat": "graf_matrix",
     "off": "diag_off",
+    "dp": "diag_dos_pasos",
 }
 
 PROGRAMAS = os.path.dirname(os.path.abspath(__file__))
@@ -254,6 +260,23 @@ def correr_matriz(gamma, h, N, NA, NB, NC, dps, k=8, log=print, **_):
     return _anotar(_modulo("mat").graficar_caso(gamma, h, N, NA, NB, dps, k), log)
 
 
+def correr_covarianza(gamma, h, N, NA, NB, NC, dps, k=10, log=print, **_):
+    """Tripartito, "Graficar covarianza (sitios)": el bloque a-b (W) de la matriz de covarianza
+    en la base de los Majoranas de los sitios, sin diagonalizar, reducido a los primeros k
+    sitios de cada región, en escala log."""
+    if NA + NB + NC != N:
+        raise ValueError(f"NA + NB + NC = {NA + NB + NC}, pero N = {N}.")
+    base = f"anillo_par_N{N}_gamma{float(gamma)}_h{float(h)}"
+    if os.path.exists(os.path.join(_carpeta("Resultados_covariance_matrix", dps, False),
+                                   base + "_M.txt")):
+        log(f"   [1-2] Matriz de covarianza: ya existe en dps{dps}.")
+    else:
+        preparar_covarianza(gamma, h, N, dps, log)
+    log(f"   [3/3] W en la base de los sitios, reducida ({k} sitios por región)...")
+    return _anotar(_modulo("mat").graficar_covarianza_reducida_caso(gamma, h, N, NA, NB, dps, k),
+                   log)
+
+
 def correr_grafos(gamma, h, N, NA, NB, NC, dps, log=print, **_):
     """Tripartito, "Graficar grafos": grafos de acoplamientos (modos y Majoranas)."""
     preparar_caso(gamma, h, N, NA, NB, NC, dps, log)
@@ -373,6 +396,44 @@ def correr_off(gamma, h, N, NA, NB, NC, dps, k=8, log=print, **_):
                               sufijo, dps, log)
     return _matriz_off(prefijo, info, (NA, NB, NC), etiquetas, dps, k,
                        f"γ={gamma}, h={h}, N={N}, A|B|C = {NA}|{NB}|{NC}, dps={dps}", log)
+
+
+def correr_dos_pasos(gamma, h, N, NA, NB, NC, dps, k=8, log=print, **_):
+    """Tripartito, "Diagonalización dos pasos": solo con regiones iguales. Misma rotación en las
+    tres regiones (diag_dos_pasos) y la W reducida en esa base, escala log. Cada fila se rotula
+    con la familia (AB o BA) de esa posición y su acople, o "local" si no se acopla con nadie."""
+    if not NA == NB == NC:
+        raise ValueError(f"La diagonalización en dos pasos necesita regiones iguales "
+                         f"(A|B|C = {NA}|{NB}|{NC}).")
+    dp, mat = _modulo("dp"), _modulo("mat")
+    n = NA
+    base, _ = _nombres(gamma, h, N, NA, NB, NC)
+    prefijo = f"{base}_A{n}_B{n}_C{n}"
+    M = None
+    if not dp.ya_calculado(prefijo, dps):
+        M = preparar_covarianza(gamma, h, N, dps, log)
+        log(f"   [3/4] Diagonalización en dos pasos: calculando...")
+    else:
+        log(f"   [1-3] Diagonalización en dos pasos: ya calculada en dps{dps}, la leo.")
+    prefijo, info = dp.dos_pasos_caso(gamma, h, N, dps, M=M, log=lambda m: log("         " + m))
+    W = mat.W_tilde(dp.leer_Mtilde(prefijo, dps), n, n, n)
+    Wk, kk = mat.reducir_regiones(W, (n, n, n), k)
+    filas = []
+    for r in "ABC":
+        for q in range(kk):
+            dAB, dBA = abs(W[q, n + q]), abs(W[n + q, q])
+            fam = "local" if max(dAB, dBA) < 1e-12 else (f"AB {dAB:.3g}" if dAB >= dBA else f"BA {dBA:.3g}")
+            filas.append(f"{r}{q}  ({fam})")
+    log(f"   [4/4] Matriz reducida en la base de dos pasos ({kk} posiciones por región)...")
+    salida = os.path.join(PROGRAMAS, "Resultados_matrices")
+    os.makedirs(salida, exist_ok=True)
+    archivo = os.path.join(salida, f"{prefijo}_dps{dps}_dos_pasos_W_reducida_k{kk}.html")
+    mat.graficar_reducida(
+        Wk, kk, filas=filas, archivo=archivo,
+        titulo=f"W reducida, diagonalización en dos pasos (p = {info['p']}):  fuera de la diagonal "
+               f"j = {float(info['j_final']):.3g}<br>(γ={gamma}, h={h}, N={N}, A|B|C = {n}|{n}|{n}, "
+               f"dps={dps}, {kk} posiciones por región)")
+    return _anotar([archivo], log)
 
 
 def correr_bip_off(gamma, h, N, NS, dps, k=8, log=print, **_):
@@ -781,11 +842,22 @@ class Consola(tk.Tk):
             ("Graficar anillo", lambda: self._iniciar_tri(correr_caso, "anillo")),
             ("Graficar matriz", lambda: self._iniciar_tri(correr_matriz, "matriz")),
             ("Graficar grafos", lambda: self._iniciar_tri(correr_grafos, "grafos")),
+            ("Graficar covarianza (sitios)", lambda: self._iniciar_tri(correr_covarianza,
+                                                                       "covarianza (sitios)")),
             ("Biparticiones asociadas", lambda: self._iniciar_tri(correr_asociadas,
                                                                   "biparticiones asociadas")),
-            ("Diagonalización off-diag", lambda: self._iniciar_tri(correr_off,
-                                                                   "diagonalización off-diag")),
+            ("Diagonalización off-diag alg 1", lambda: self._iniciar_tri(
+                correr_off, "diagonalización off-diag alg 1")),
         ])
+        # Segunda fila: solo para regiones iguales
+        fila = ttk.Frame(marco)
+        fila.pack(fill="x", pady=(8, 0))
+        boton = ttk.Button(fila, text="Diagonalización dos pasos",
+                           command=lambda: self._iniciar_tri(correr_dos_pasos,
+                                                             "diagonalización dos pasos"))
+        boton.pack(side="left", padx=(0, 8))
+        self.botones_calculo.append(boton)
+        ttk.Label(fila, text="(solo con N_A = N_B = N_C)", foreground="#5f5e5a").pack(side="left")
 
     def _pestaña_bip(self, pestañas):
         marco = ttk.Frame(pestañas, padding=10)

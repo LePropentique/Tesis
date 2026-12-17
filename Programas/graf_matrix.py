@@ -51,26 +51,31 @@ def reducir(W, NA, NB, NC, k):
     return reducir_regiones(W, (NA, NB, NC), k)
 
 
-def graficar_reducida(Wk, k, lams=None, titulo="", archivo=None, piso=1e-20, etiquetas="ABC"):
+def graficar_reducida(Wk, k, lams=None, titulo="", archivo=None, piso=1e-20, etiquetas="ABC",
+                      filas=None):
     """Mapa de calor de la matriz reducida en escala log (ver figura_reducida): lo guarda en
     'archivo' (.html) o, si no se da, lo muestra."""
-    fig = figura_reducida(Wk, k, lams, titulo, piso, etiquetas)
+    fig = figura_reducida(Wk, k, lams, titulo, piso, etiquetas, filas)
     if archivo:
         fig.write_html(archivo)
     else:
         fig.show()
 
 
-def figura_reducida(Wk, k, lams=None, titulo="", piso=1e-20, etiquetas="ABC"):
+def figura_reducida(Wk, k, lams=None, titulo="", piso=1e-20, etiquetas="ABC", filas=None):
     """
     Figura (plotly) del mapa de calor de la matriz reducida. Color: log10 |W|; al pasar el mouse se ve el valor
     con signo. Las líneas separan las regiones A, B, C.
     lams: opcional, (lam_A, lam_B, lam_C) para rotular las filas con su lambda.
     etiquetas: nombres de las regiones, p. ej. "ABC" o ("A", "BC").
     piso: los valores con |W| < piso se muestran como piso.
+    filas: opcional, el rótulo de cada fila (lista de len(etiquetas) * k textos que empiezan
+        por el nombre del modo, p. ej. "A0  (σ=0.159)"); si se da, reemplaza al de lams.
     """
     nombres = [f"{r}{m}" for r in etiquetas for m in range(k)]
-    if lams is not None:
+    if filas is not None:
+        filas = list(filas)
+    elif lams is not None:
         filas = [f"{r}{m}  (λ={lams[j][m]:.3g})" for j, r in enumerate(etiquetas)
                  for m in range(k)]
     else:
@@ -295,6 +300,116 @@ def leer_biparticion(gamma, h, N, NS, inicio, dps):
     prefijo = f"anillo_par_N{N}_gamma{float(gamma)}_h{float(h)}_bip_ini{inicio % N}_NS{NS}"
     M_tilde, lams = _leer(prefijo, "ST", dps)
     return M_tilde, lams, prefijo
+
+
+def leer_covarianza(gamma, h, N, dps):
+    """Matriz de covarianza M de Resultados_covariance_matrix/dps<n>, en doble precisión
+    (suficiente para graficar). Orden (a_1..a_N | b_1..b_N)."""
+    base = os.path.join(PROGRAMAS, "Resultados_covariance_matrix")
+    nombre = f"anillo_par_N{N}_gamma{float(gamma)}_h{float(h)}_M.txt"
+    archivo = os.path.join(base, f"dps{dps}", nombre)
+    if not os.path.exists(archivo):
+        otros = ([d for d in sorted(os.listdir(base)) if os.path.exists(os.path.join(base, d, nombre))]
+                 if os.path.isdir(base) else [])
+        pista = f" Sí está en: {', '.join(otros)}." if otros else ""
+        raise FileNotFoundError(f"No encontré {nombre} en {os.path.join(base, f'dps{dps}')}.{pista}")
+    return np.loadtxt(archivo)
+
+
+def figura_covarianza(M, cortes=(), titulo="", escala="log", piso=1e-20):
+    """
+    Figura (plotly) de la matriz de covarianza completa M (2N x 2N) en la base de los
+    Majoranas de los sitios, sin ninguna diagonalización, en el orden (a_1..a_N | b_1..b_N):
+        M[alfa, beta] = <-i gamma_alfa gamma_beta>.
+    En el XY los bloques a-a y b-b son cero; toda la información está en el bloque a-b
+    (arriba a la derecha, W) y su menos transpuesta (abajo a la izquierda).
+    cortes: sitios donde termina cada región salvo la última (p. ej. (NA, NA + NB)); se
+        dibujan como líneas finas en las dos mitades. La línea gruesa separa los a de los b.
+    escala: "log" (log10 |M|, valores menores que piso se muestran como piso) o "lineal"
+        (con signo, de -1 a 1).
+    Al pasar el mouse se ve el valor con signo.
+    """
+    N = M.shape[0] // 2
+    nombres = [f"a{x}" for x in range(1, N + 1)] + [f"b{x}" for x in range(1, N + 1)]
+    valores = np.asarray(M, dtype=np.float32)
+    if escala == "log":
+        z = np.log10(np.maximum(np.abs(valores), piso)).astype(np.float32)
+        mapa = dict(colorscale="Blues", zmin=np.log10(piso), zmax=0,
+                    colorbar=dict(title=dict(text="log₁₀|M|", side="right"), thickness=15))
+    else:
+        z = valores
+        mapa = dict(colorscale="RdBu", zmid=0, zmin=-1, zmax=1,
+                    colorbar=dict(title=dict(text="M", side="right"), thickness=15))
+    fig = go.Figure(go.Heatmap(
+        z=z, x=nombres, y=nombres, customdata=valores,
+        hovertemplate="%{y} – %{x}<br>M = %{customdata:.6g}<extra></extra>", **mapa))
+    lineas = [(N - 0.5, "#141413", 2.5)]                              # a | b
+    lineas += [(c - 0.5 + o, "#5f5e5a", 1) for c in cortes for o in (0, N)]   # regiones
+    for p, color, ancho in lineas:
+        fig.add_shape(type="line", x0=p, x1=p, y0=-0.5, y1=2 * N - 0.5,
+                      line=dict(color=color, width=ancho))
+        fig.add_shape(type="line", y0=p, y1=p, x0=-0.5, x1=2 * N - 0.5,
+                      line=dict(color=color, width=ancho))
+    paso = max(1, N // 10)
+    marcas = [i for i in range(2 * N) if (i % N) % paso == 0]
+    fig.update_layout(
+        title=dict(text=titulo, x=0.5),
+        xaxis=dict(title="Majorana del sitio (columna)", side="top", tickangle=0,
+                   tickvals=[nombres[i] for i in marcas]),
+        yaxis=dict(title="Majorana del sitio (fila)", autorange="reversed",
+                   tickvals=[nombres[i] for i in marcas]),
+        width=900, height=900, margin=dict(l=90, r=40, t=170, b=40))
+    return fig
+
+
+def graficar_covarianza_caso(gamma, h, N, NA, NB, dps, piso=1e-20):
+    """Matriz de covarianza M completa en la base de los sitios (sin diagonalizar), con las
+    líneas de la tripartición A | B | C, en escala log y en escala lineal. Guarda en
+    Resultados_matrices:
+        <prefijo>_dps<dps>_M_sitios.html,  <prefijo>_dps<dps>_M_sitios_lineal.html
+    Devuelve la lista de archivos."""
+    NC = N - NA - NB
+    M = leer_covarianza(gamma, h, N, dps)
+    prefijo = f"anillo_par_N{N}_gamma{float(gamma)}_h{float(h)}_A{NA}_B{NB}_C{NC}"
+    datos = f"γ={gamma}, h={h}, N={N}, A|B|C = {NA}|{NB}|{NC}, dps={dps}"
+    archivos = []
+    for escala, sufijo, nombre in (("log", "", "escala log"), ("lineal", "_lineal", "escala lineal")):
+        archivo = os.path.join(_salida(), f"{prefijo}_dps{dps}_M_sitios{sufijo}.html")
+        figura_covarianza(M, (NA, NA + NB), escala=escala, piso=piso,
+                          titulo=f"Matriz de covarianza en la base de los sitios, {nombre}"
+                                 f"<br>({datos})").write_html(archivo)
+        print("Guardada en", archivo, flush=True)
+        archivos.append(archivo)
+    return archivos
+
+
+def graficar_covarianza_reducida_caso(gamma, h, N, NA, NB, dps, k=10, piso=1e-20):
+    """Bloque a-b de la covarianza en la base de los sitios (sin diagonalizar),
+        W[j, l] = <-i a_j b_l> = M[j, N + l],
+    reducido a los primeros k sitios de cada región (A1..Ak, B1..Bk, C1..Ck), en escala log,
+    con el mismo estilo de la W_tilde reducida. Guarda en Resultados_matrices:
+        <prefijo>_dps<dps>_W_sitios_reducida_k<k>.html
+    Devuelve [archivo]."""
+    NC = N - NA - NB
+    M = leer_covarianza(gamma, h, N, dps)
+    Wk, k = reducir_regiones(M[:N, N:], (NA, NB, NC), k)
+    prefijo = f"anillo_par_N{N}_gamma{float(gamma)}_h{float(h)}_A{NA}_B{NB}_C{NC}"
+    # Nombre de cada fila/columna (A1 = primer sitio de A) y su sitio en el anillo
+    inicios = {"A": 1, "B": NA + 1, "C": NA + NB + 1}
+    nombres = [f"{r}{m + 1}" for r in "ABC" for m in range(k)]
+    sitios = [inicios[r] + m for r in "ABC" for m in range(k)]
+    texto = [[f"a{sitios[i]} ({nombres[i]}) – b{sitios[j]} ({nombres[j]})<br>W = {Wk[i, j]:.6g}"
+              for j in range(3 * k)] for i in range(3 * k)]
+    datos = f"γ={gamma}, h={h}, N={N}, A|B|C = {NA}|{NB}|{NC}, dps={dps}, {k} sitios por región"
+    fig = figura_reducida(Wk, k, piso=piso,
+                          titulo=f"W en la base de los sitios (sin diagonalizar), reducida<br>({datos})")
+    fig.update_traces(x=nombres, y=nombres, text=texto)
+    fig.update_layout(xaxis_title="b (sitio)", yaxis_title="a (sitio)", margin=dict(t=170),
+                      height=910)
+    archivo = os.path.join(_salida(), f"{prefijo}_dps{dps}_W_sitios_reducida_k{k}.html")
+    fig.write_html(archivo)
+    print("Guardada en", archivo, flush=True)
+    return [archivo]
 
 
 def _salida():
