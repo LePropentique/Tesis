@@ -24,6 +24,9 @@ in arbitrary precision.
 
 - **Integrated photonics (exchange, Tecnológico de Monterrey, 2025):** designed waveguides for a
   Mach-Zehnder interferometer using Ansys Lumerical.
+- **Integrated photonics (exchange, Tecnológico de Monterrey, 2025):** designed waveguides for a
+  Mach-Zehnder interferometer using Ansys Lumerical, and wrote an algorithm that finds the
+  waveguide geometry needed to generate entangled photon pairs via SFWM at a target frequency.
 - **Space Tech Uniandes (2023):** ran simulations of ion thruster models.
 - **Teaching:** Teaching Assistant for Electromagnetism II (2026), and tutor for 2.5 years (2022–2024) in PRISMA,
   the university's student support program.
