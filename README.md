@@ -47,11 +47,14 @@ in the local Williamson basis, 5 most entangled modes per region). The first mod
 Left: spatial profile of that mode on the ring; X′₀ sits on one edge of each region and Y′₀ on the
 opposite edge.*
 
-**Near the critical lines.** The factorization above breaks down. Methods that fix the coupling
-pattern in advance (block SVDs, a two-step SVD, Procrustes and geodesic interpolation between the
-two coupling families, Jacobi-type cost minimization) fail to disentangle the state. A
-**peak-counting cost function** with a local search over orthogonal transformations does better:
-it finds isolated clusters of modes with more than three coupling peaks per region, evidence of
+**Near the critical lines.** The factorization above breaks down. To expose candidate minimal
+structures in this regime I designed a family of methods of my own: a two-step SVD of the two
+cross-block coupling families, a Procrustes / geodesic-midpoint interpolation between the local
+rotations that diagonalize each family, and Jacobi-type sweeps that minimize a log-sparsity cost.
+All of them impose a coupling pattern in advance, and comparing their outputs showed that no fixed
+pattern disentangles the state near criticality. This led to a **peak-counting cost function**,
+minimized by a local search over orthogonal transformations without assuming any pattern: it
+finds isolated clusters of modes with more than three coupling peaks per region, evidence of
 entangled structures involving more than three modes at once. A cylindrical map of the mode
 function is proposed to condense this information into a single image.
 
