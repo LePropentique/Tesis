@@ -77,7 +77,36 @@ modes mix at random.
 ## Running
 
 ```
-pip install numpy mpmath matplotlib plotly
+pip install numpy scipy mpmath matplotlib plotly kaleido
+```
+
+### Interactive console (recommended)
+
+`Consola.py` is a Tkinter GUI that chains the whole pipeline (Hamiltonian → covariance →
+local diagonalization → plots) and reuses any result already computed. Launch it from inside
+`Programas/`:
+
+```
+cd Programas
+python Consola.py
+```
+
+Tkinter ships with Python on Windows and macOS; on Linux install it with
+`sudo apt install python3-tk`. The phase-diagram snapshots use kaleido, which needs Google Chrome.
+The console has four tabs:
+
+| Tab | Inputs | What it does |
+|---|---|---|
+| Tripartito | γ, h, N, N_A, N_B, N_C, precision | Cylindrical mode map of A\|B\|C, reduced W̃ (log and linear), coupling graphs, associated bipartitions, off-diagonal and two-step diagonalizations |
+| Bipartito | γ, h, N, N_S, precision | Mode map and reduced W̃ for S\|T, exact off-diagonal diagonalization |
+| Barrido | range of h, γ or partition | One cylindrical plot with a slider over the swept parameter |
+| Diagrama de fases | N, partition | (γ, h) diagram, one point per case; hover shows the case's plots, click opens the 3D cylinder |
+
+Results are written to `Programas/Resultados_*/dps<n>/` and plots open in the browser.
+
+### Scripts one by one
+
+```
 cd Programas
 python ham_solver.py
 python covariance_matrix.py
